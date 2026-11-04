@@ -33,24 +33,27 @@ func Up(ctx context.Context, databaseURL string) error {
 	}
 	defer m.Close()
 
-	if _, _, err := m.Version(); errors.Is(err, migrate.ErrNilVersion) {
-		exists, err := legacySchemaExists(ctx, databaseURL)
-		if err != nil {
-			return err
-		}
-		if exists {
-			if err := m.Force(baselineVersion); err != nil {
-				return err
-			}
-		}
-	} else if err != nil {
+	if err := baseline(ctx, m, databaseURL); err != nil {
 		return err
 	}
-
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return err
 	}
 	return nil
+}
+
+// baseline marks a database created by the old schema.sql as already being at
+// baselineVersion, so the init migration isn't run against existing tables.
+func baseline(ctx context.Context, m *migrate.Migrate, databaseURL string) error {
+	_, _, err := m.Version()
+	if !errors.Is(err, migrate.ErrNilVersion) {
+		return err
+	}
+	exists, err := legacySchemaExists(ctx, databaseURL)
+	if err != nil || !exists {
+		return err
+	}
+	return m.Force(baselineVersion)
 }
 
 // legacySchemaExists reports whether the tables from the pre-migrations

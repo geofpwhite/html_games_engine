@@ -7,6 +7,7 @@ linters:
   disable:
     - gosec # giving false positives for some weird reason
     - godot
+    - exhaustruct_v5
     - exhaustruct # seems like a good idea at first but actually a pain and go does have zero values for a reason.
     - gochecknoglobals
     - gochecknoinits

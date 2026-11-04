@@ -16,4 +16,7 @@ jobs:
 
       - uses: golangci/golangci-lint-action@v7
         with:
-          version: v2.12
+          version: v2.15
+          # Build from source so the linter is compiled with the same Go as go.mod;
+          # prebuilt binaries refuse to lint code targeting a newer Go version.
+          install-mode: goinstall

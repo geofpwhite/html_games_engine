@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"strings"
@@ -13,7 +14,7 @@ func main() {
 	content, _ := os.ReadFile("words.txt")
 	lines := strings.Split(string(content), "\n")
 
-	_, err := db.Exec("CREATE TABLE words (word TEXT);")
+	_, err := db.ExecContext(context.Background(), "CREATE TABLE words (word TEXT);")
 	if err != nil {
 		panic("something is wrong with sqlite")
 	}
@@ -21,7 +22,7 @@ func main() {
 	builder := strings.Builder{}
 	builder.WriteString(queryStr)
 	for _, line := range lines {
-		line = strings.Replace(line, "\r", "", -1)
+		line = strings.ReplaceAll(line, "\r", "")
 		if strings.Contains(line, "'") {
 			continue
 		}
@@ -29,7 +30,7 @@ func main() {
 		builder.WriteString("('" + line + "'),")
 	}
 	queryStr = builder.String()
-	_, err = db.Exec(queryStr[:len(queryStr)-1])
+	_, err = db.ExecContext(context.Background(), queryStr[:len(queryStr)-1])
 	if err != nil {
 		panic("something is wrong with sqlite" + err.Error())
 	}

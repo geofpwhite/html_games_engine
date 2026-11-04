@@ -1,8 +1,7 @@
-# Postgres stage - seeds the accounts schema on first boot
+# Postgres stage - the schema is applied by the app's migrations on startup
 FROM postgres:16 AS pgsql
 ENV POSTGRES_USER=app
 ENV POSTGRES_DB=accounts
-ADD accounts/sql/schema.sql /docker-entrypoint-initdb.d/
 
 # Build stage
 FROM golang:latest AS builder

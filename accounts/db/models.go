@@ -19,6 +19,7 @@ const (
 	GametypeTictactoe      Gametype = "tictactoe"
 	GametypeHangman        Gametype = "hangman"
 	GametypeWhiteboard     Gametype = "whiteboard"
+	GametypePong           Gametype = "pong"
 )
 
 func (e *Gametype) Scan(src interface{}) error {

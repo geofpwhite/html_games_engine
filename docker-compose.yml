@@ -10,8 +10,12 @@ services:
       - "5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
-      - ./accounts/sql/schema.sql:/docker-entrypoint-initdb.d/db_setup.sql
       - ./accounts/sql/pg_hba.conf:/var/lib/postgresql/data/pg_hba.conf
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U app -d accounts" ]
+      interval: 2s
+      timeout: 5s
+      retries: 15
     restart: unless-stopped
 
   redis:
@@ -30,8 +34,10 @@ services:
       - DATABASE_URL=postgresql://app:app@db:5432/accounts?sslmode=disable
       - REDIS_ADDR=redis:6379
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
     ports:
       - "8080:8080"
 

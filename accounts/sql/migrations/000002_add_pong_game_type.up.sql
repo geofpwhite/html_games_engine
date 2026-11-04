@@ -1,0 +1,1 @@
+ALTER TYPE GameType ADD VALUE IF NOT EXISTS 'pong';

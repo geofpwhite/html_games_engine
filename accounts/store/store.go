@@ -18,6 +18,12 @@ type UserStats struct {
 
 // Store defines the interface for all account data access operations.
 type Store interface {
+	UserStore
+	SessionStore
+}
+
+// UserStore defines data access operations for user accounts.
+type UserStore interface {
 	// Register creates a new user with the given username and password, returning the new user's ID.
 	Register(ctx context.Context, username, password string) (int32, error)
 	// Login authenticates a user by username and password, returning the user's ID on success.
@@ -32,6 +38,10 @@ type Store interface {
 	DeleteUser(ctx context.Context, userID int32) error
 	// GetUsernames retrieves all usernames.
 	GetUsernames(ctx context.Context) ([]string, error)
+}
+
+// SessionStore defines data access operations for game sessions and play history.
+type SessionStore interface {
 	// StartGameSession records that a user has started playing a game of the given type,
 	// returning the new session's ID.
 	StartGameSession(ctx context.Context, userID int32, gameType string) (int32, error)

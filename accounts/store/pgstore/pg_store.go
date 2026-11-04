@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/geofpwhite/html_games_engine/accounts/db"
+	"github.com/geofpwhite/html_games_engine/accounts/sql/migrations"
 	"github.com/geofpwhite/html_games_engine/accounts/store"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,7 +21,11 @@ type postgresStore struct {
 }
 
 func NewStore() store.Store {
-	conn, err := pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	databaseURL := os.Getenv("DATABASE_URL")
+	if err := migrations.Up(context.Background(), databaseURL); err != nil {
+		log.Fatal("Unable to migrate database:", err)
+	}
+	conn, err := pgxpool.New(context.Background(), databaseURL)
 	if err != nil {
 		log.Fatal("Unable to connect to database:", err)
 	}

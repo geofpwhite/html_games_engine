@@ -24,8 +24,6 @@ import (
 
 	"github.com/geofpwhite/pq"
 	"github.com/gorilla/websocket"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 )
 
 // userCounts adapts the existing store/cache methods to metrics.UserCounts
@@ -93,7 +91,7 @@ func Serve(
 	accounts.AccountRoutes(r, tmpl, &upgrader, userStore, userCache)
 
 	pongService := pong.NewService()
-	pong.Routes(r, tmpl, &upgrader, pongService)
+	pong.Routes(r, tmpl, &upgrader, pongService, sessions)
 	pongPath, pongHandler := pongv1connect.NewPongServiceHandler(pongService)
 	// Play is a bidi stream, always called over POST (as every gRPC/Connect
 	// streaming call is) - registering it with an explicit method avoids an
@@ -108,13 +106,16 @@ func Serve(
 	go metrics.PollUserCounts(context.Background(), userCounts{store: userStore, cache: userCache}, 30*time.Second)
 
 	limiter := newRateLimiter(1, 20)
-	// h2c lets gRPC clients speak HTTP/2 to the pong service in cleartext;
-	// it falls through to plain HTTP/1.1 (websockets included) for everything else.
-	handler := h2c.NewHandler(limiter.middleware(metrics.VisitMiddleware(r)), &http2.Server{})
+	// Unencrypted HTTP/2 lets gRPC clients speak HTTP/2 to the pong service in cleartext;
+	// plain HTTP/1.1 (websockets included) is still served for everything else.
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{
 		Addr:              ":8080",
-		Handler:           handler,
+		Handler:           limiter.middleware(metrics.VisitMiddleware(r)),
 		ReadHeaderTimeout: 10 * time.Second,
+		Protocols:         &protocols,
 	}
 	log.Fatal(srv.ListenAndServe())
 }

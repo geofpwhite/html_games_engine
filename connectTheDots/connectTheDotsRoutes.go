@@ -93,7 +93,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		}
 		str := "auto" + strings.Repeat(" auto", 14)
 		if err := tmpl.ExecuteTemplate(w, "connectTheDots.go.tmpl", map[string]any{
-			"Rows": (games[gameID]).(*connectTheDots).field, "SizeInt": 8, "GridTemplate": str, "SizeGrid": [7]int{},
+			"Rows": games[gameID].(*connectTheDots).field, "SizeInt": 8, "GridTemplate": str, "SizeGrid": [7]int{},
 		}); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}

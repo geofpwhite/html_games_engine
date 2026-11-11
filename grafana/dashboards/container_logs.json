@@ -3,85 +3,196 @@
   "uid": "html-games-engine-logs",
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
-  "time": { "from": "now-1h", "to": "now" },
+  "version": 2,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
   "refresh": "30s",
   "panels": [
     {
       "id": 1,
       "type": "logs",
-      "title": "games-engine",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "title": "HTTP requests",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
       "datasource": "Loki",
-      "options": { "showTime": true, "wrapLogMessages": true, "sortOrder": "Descending" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
       "targets": [
-        { "datasource": "Loki", "expr": "{container=\"games-engine\"}" }
+        {
+          "datasource": "Loki",
+          "refId": "A",
+          "expr": "{container=\"games-engine\"} |= \"log_type=request\" | logfmt | log_type=\"request\" | line_format \"{{.method}} {{.path}} {{.status}} {{.duration_ms}}ms {{.remote_addr}}\""
+        }
       ]
     },
     {
       "id": 2,
       "type": "logs",
-      "title": "db",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "title": "games-engine",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 10
+      },
       "datasource": "Loki",
-      "options": { "showTime": true, "wrapLogMessages": true, "sortOrder": "Descending" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
       "targets": [
-        { "datasource": "Loki", "expr": "{container=\"db\"}" }
+        {
+          "datasource": "Loki",
+          "expr": "{container=\"games-engine\"}"
+        }
       ]
     },
     {
       "id": 3,
       "type": "logs",
-      "title": "redis",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
+      "title": "db",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
       "datasource": "Loki",
-      "options": { "showTime": true, "wrapLogMessages": true, "sortOrder": "Descending" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
       "targets": [
-        { "datasource": "Loki", "expr": "{container=\"redis\"}" }
+        {
+          "datasource": "Loki",
+          "expr": "{container=\"db\"}"
+        }
       ]
     },
     {
       "id": 4,
       "type": "logs",
-      "title": "prometheus",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "title": "redis",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 26
+      },
       "datasource": "Loki",
-      "options": { "showTime": true, "wrapLogMessages": true, "sortOrder": "Descending" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
       "targets": [
-        { "datasource": "Loki", "expr": "{container=\"prometheus\"}" }
+        {
+          "datasource": "Loki",
+          "expr": "{container=\"redis\"}"
+        }
       ]
     },
     {
       "id": 5,
       "type": "logs",
-      "title": "grafana",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 32 },
+      "title": "prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
       "datasource": "Loki",
-      "options": { "showTime": true, "wrapLogMessages": true, "sortOrder": "Descending" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
       "targets": [
-        { "datasource": "Loki", "expr": "{container=\"grafana\"}" }
+        {
+          "datasource": "Loki",
+          "expr": "{container=\"prometheus\"}"
+        }
       ]
     },
     {
       "id": 6,
       "type": "logs",
-      "title": "loki",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
+      "title": "grafana",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
       "datasource": "Loki",
-      "options": { "showTime": true, "wrapLogMessages": true, "sortOrder": "Descending" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
       "targets": [
-        { "datasource": "Loki", "expr": "{container=\"loki\"}" }
+        {
+          "datasource": "Loki",
+          "expr": "{container=\"grafana\"}"
+        }
       ]
     },
     {
       "id": 7,
       "type": "logs",
-      "title": "promtail",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 48 },
+      "title": "loki",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 50
+      },
       "datasource": "Loki",
-      "options": { "showTime": true, "wrapLogMessages": true, "sortOrder": "Descending" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
       "targets": [
-        { "datasource": "Loki", "expr": "{container=\"promtail\"}" }
+        {
+          "datasource": "Loki",
+          "expr": "{container=\"loki\"}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "logs",
+      "title": "promtail",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 58
+      },
+      "datasource": "Loki",
+      "options": {
+        "showTime": true,
+        "wrapLogMessages": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "datasource": "Loki",
+          "expr": "{container=\"promtail\"}"
+        }
       ]
     }
   ]

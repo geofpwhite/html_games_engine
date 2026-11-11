@@ -28,12 +28,13 @@ func HandleWebSocketPong(conn *websocket.Conn, svc *Service, gameID string) {
 		return
 	}
 
-	recvErr := make(chan error, 1)
+	// Closed when the client disconnects or sends something unreadable.
+	recvDone := make(chan struct{})
 	go func() {
+		defer close(recvDone)
 		for {
 			var msg wsMessage
 			if err := conn.ReadJSON(&msg); err != nil {
-				recvErr <- err
 				return
 			}
 			if msg.Type == "input" {
@@ -46,7 +47,7 @@ func HandleWebSocketPong(conn *websocket.Conn, svc *Service, gameID string) {
 	defer ticker.Stop()
 	for {
 		select {
-		case <-recvErr:
+		case <-recvDone:
 			return
 		case <-ticker.C:
 			s := g.snapshot()

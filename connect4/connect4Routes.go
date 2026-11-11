@@ -113,7 +113,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if gameID == "" {
 			return
 		}
-		game := (games[gameID]).(*connect4)
+		game := games[gameID].(*connect4)
 		slog.Log(req.Context(), slog.LevelInfo, "gameid: "+gameID, "value", fmt.Sprintf("%v", game))
 		rows := make([][]string, 8)
 		for i := range rows {

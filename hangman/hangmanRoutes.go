@@ -70,7 +70,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		var gameID string
 		for i, g := range games {
 			if reflect.TypeOf(g) == reflect.TypeFor[*hangman]() {
-				for _, p := range (g).(*hangman).Players() {
+				for _, p := range g.(*hangman).Players() {
 					if p.PlayerID == hash {
 						gameID = i
 					}
@@ -87,7 +87,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if _player == nil || games[gameID] == nil {
 			return
 		}
-		playerIndex := slices.IndexFunc((games[gameID]).(*hangman).players,
+		playerIndex := slices.IndexFunc(games[gameID].(*hangman).players,
 			func(p *interfaces.Player) bool { return p.PlayerID == playerHash })
 
 		delete(playerHashes, playerHash)

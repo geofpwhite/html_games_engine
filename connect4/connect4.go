@@ -26,7 +26,7 @@ type connect4RotateInput struct {
 }
 
 func (c4i *connect4InsertInput) ChangeState(gameObj interfaces.Game) {
-	c4 := (gameObj).(*connect4)
+	c4 := gameObj.(*connect4)
 	c4.Insert(c4i.team, c4i.column)
 	y := c4.scanForConnect4()
 	if len(y) > 0 {
@@ -48,7 +48,7 @@ func (c4i *connect4InsertInput) Priority() int {
 }
 
 func (c4i *connect4RotateInput) ChangeState(gameObj interfaces.Game) {
-	c4 := (gameObj).(*connect4)
+	c4 := gameObj.(*connect4)
 	c4.Rotate()
 	y := c4.scanForConnect4()
 	if len(y) > 0 {

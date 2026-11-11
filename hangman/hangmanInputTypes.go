@@ -42,7 +42,7 @@ func (ui *usernameInput) PlayerIndex() int {
 func (ui *usernameInput) Priority() int { return interfaces.PriorityNormal }
 
 func (ui *usernameInput) ChangeState(gameObj interfaces.Game) {
-	if gState, ok := (gameObj).(*hangman); ok {
+	if gState, ok := gameObj.(*hangman); ok {
 		gState.changeUsername(ui.playerIndex, ui.username)
 	}
 }

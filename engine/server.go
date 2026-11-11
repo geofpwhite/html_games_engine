@@ -113,7 +113,7 @@ func Serve(
 	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{
 		Addr:              ":8080",
-		Handler:           limiter.middleware(metrics.VisitMiddleware(r)),
+		Handler:           loggingMiddleware(limiter.middleware(metrics.VisitMiddleware(r))),
 		ReadHeaderTimeout: 10 * time.Second,
 		Protocols:         &protocols,
 	}

@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
+	"github.com/geofpwhite/html_games_engine/chat"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 
 	_ "modernc.org/sqlite" // sqlite driver registration for database/sql
@@ -20,30 +22,25 @@ const (
 )
 
 type hangmanClientState struct {
-	Players        []string  `json:"players"`
-	Turn           int       `json:"turn"`
-	Host           int       `json:"host"`
-	RevealedWord   string    `json:"revealedWord"`
-	GuessesLeft    int       `json:"guessesLeft"`
-	LettersGuessed string    `json:"lettersGuessed"`
-	NeedNewWord    bool      `json:"needNewWord"`
-	Warning        string    `json:"warning"`
-	PlayerIndex    int       `json:"playerIndex"` // changes for each connection that the update state object is sent to
-	Winner         int       `json:"winner"`
-	ChatLogs       []chatLog `json:"chatLogs"`
-	Hash           string    `json:"hash"`
-	GameID         string    `json:"gameID"`
-}
-
-type chatLog struct {
-	Message string `json:"message"`
-	Sender  string `json:"sender"`
+	Players        []string `json:"players"`
+	Turn           int      `json:"turn"`
+	Host           int      `json:"host"`
+	RevealedWord   string   `json:"revealedWord"`
+	GuessesLeft    int      `json:"guessesLeft"`
+	LettersGuessed string   `json:"lettersGuessed"`
+	NeedNewWord    bool     `json:"needNewWord"`
+	Warning        string   `json:"warning"`
+	PlayerIndex    int      `json:"playerIndex"` // changes for each connection that the update state object is sent to
+	Winner         int      `json:"winner"`
+	Hash           string   `json:"hash"`
+	GameID         string   `json:"gameID"`
 }
 
 /*
 struct containing necessary fields for game to run
 */
 type hangman struct {
+	chat.Room
 	wordCheck      *sql.DB
 	currentWord    string
 	revealedWord   string
@@ -55,7 +52,6 @@ type hangman struct {
 	needNewWord    bool
 	winner         int
 	mut            *sync.RWMutex
-	chatLogs       []chatLog
 	randomlyChosen bool // boolean for methods to check if they need to act differently because the backend randomly chose a word
 	gameID         string
 	pendingWinners []*interfaces.Player
@@ -78,13 +74,32 @@ func newGameHangman() *hangman {
 	return gState
 }
 
-func (gState *hangman) newPlayer(p interfaces.Player) {
+// newPlayer adds p and returns its index. A player without a username is
+// named after their position ("Player 2").
+func (gState *hangman) newPlayer(p interfaces.Player) int {
 	gState.mut.Lock()
 	defer gState.mut.Unlock()
+	if p.Username == "" {
+		p.Username = "Player " + strconv.Itoa(len(gState.players)+1)
+	}
 	gState.players = append(gState.players, &p)
 	if len(gState.players) == 2 && !gState.needNewWord {
 		gState.turn = 1
 	}
+	return len(gState.players) - 1
+}
+
+// reattach points an existing player at a new game session after they
+// reconnect. It reports false if no player has that PlayerID.
+func (gState *hangman) reattach(playerID string, sessionID int32) bool {
+	gState.mut.Lock()
+	defer gState.mut.Unlock()
+	i := slices.IndexFunc(gState.players, func(p *interfaces.Player) bool { return p.PlayerID == playerID })
+	if i == -1 {
+		return false
+	}
+	gState.players[i].GameSessionID = sessionID
+	return true
 }
 
 func (gState *hangman) guess(letter rune, playerIndex int) bool {
@@ -249,29 +264,29 @@ func (gState *hangman) changeUsername(playerIndex int, newUsername string) {
 	if slices.IndexFunc(gState.players, func(p *interfaces.Player) bool {
 		return p.Username == newUsername
 	}) == -1 {
-		oldUsername := gState.players[playerIndex].Username
 		gState.players[playerIndex].Username = newUsername
-		for i, chat := range gState.chatLogs {
-			if chat.Sender == oldUsername {
-				gState.chatLogs[i].Sender = newUsername
-			}
-		}
 	}
-}
-
-func (gState *hangman) chat(message string, playerIndex int) {
-	gState.mut.Lock()
-	defer gState.mut.Unlock()
-	gState.chatLogs = append(gState.chatLogs,
-		chatLog{
-			Message: message,
-			Sender:  gState.players[playerIndex].Username,
-		})
 }
 
 func (gState *hangman) JSON() interfaces.ClientState {
 	gState.mut.RLock()
 	defer gState.mut.RUnlock()
+	return gState.clientState()
+}
+
+// JSONFor is the state as player p sees it: their own index (so the page
+// knows whose turn is "yours") and their reconnect hash.
+func (gState *hangman) JSONFor(p *interfaces.Player) interfaces.ClientState {
+	gState.mut.RLock()
+	defer gState.mut.RUnlock()
+	state := gState.clientState()
+	state.PlayerIndex = slices.Index(gState.players, p)
+	state.Hash = p.PlayerID
+	return state
+}
+
+// clientState builds the shared client state. The caller must hold gState.mut.
+func (gState *hangman) clientState() hangmanClientState {
 	usernames := make([]string, 0, len(gState.players))
 	for _, p := range gState.players {
 		usernames = append(usernames, p.Username)
@@ -288,13 +303,14 @@ func (gState *hangman) JSON() interfaces.ClientState {
 		GameID:         gState.gameID,
 		Warning:        "",
 		Winner:         gState.winner,
-		ChatLogs:       gState.chatLogs,
 	}
 	return newState
 }
 
 func (gState *hangman) Players() []*interfaces.Player {
-	return gState.players
+	gState.mut.RLock()
+	defer gState.mut.RUnlock()
+	return slices.Clone(gState.players)
 }
 
 // func (gState *hangman) HandleInput(i Input) {

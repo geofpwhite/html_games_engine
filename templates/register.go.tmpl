@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<title>Register</title>
+		{{ template "urls" . }}
 		{{ template "styles" . }}
 	</head>
 	<body>
@@ -38,7 +39,7 @@ document.getElementById('register-form').addEventListener('submit', function(eve
   var errorEl = document.getElementById('error');
   errorEl.textContent = '';
 
-  fetch('/games/accounts/register', {
+  fetch(BASE_PATH + '/accounts/register', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -52,7 +53,7 @@ document.getElementById('register-form').addEventListener('submit', function(eve
     return response.json();
   })
   .then(data => {
-    window.location.href = '/games/login';
+    window.location.href = BASE_PATH + '/login';
   })
   .catch((error) => {
     errorEl.textContent = 'Registration failed: ' + error.message;

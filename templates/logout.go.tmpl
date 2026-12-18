@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<title>Logout</title>
+		{{ template "urls" . }}
 		{{ template "styles" . }}
 	</head>
 	<body>
@@ -13,9 +14,9 @@
 	</body>
 </html>
 <script type="text/javascript">
-fetch('/games/accounts/logout', { method: 'POST' })
+fetch(BASE_PATH + '/accounts/logout', { method: 'POST' })
   .catch(() => {})
   .finally(() => {
-    window.location.href = '/';
+    window.location.href = BASE_PATH + '/';
   });
 </script>

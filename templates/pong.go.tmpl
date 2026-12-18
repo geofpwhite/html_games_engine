@@ -2,17 +2,18 @@
 <html lang="en">
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<title>Pong</title>
+		{{ template "urls" . }}
 
   <script type="text/javascript">
     const FIELD = 100; // matches fieldWidth/fieldHeight in pong/pong.go
     const gameID = "{{ .GameID }}";
     const statusEl = () => document.getElementById("pong-status");
 
-    const socket = new WebSocket("wss://geof.geofpwhite.us/games/pong/ws/" + gameID);
+    const socket = new WebSocket(wsURL("/pong/ws/" + gameID));
 
     let currentDirection = "stop";
     function sendDirection(dir) {

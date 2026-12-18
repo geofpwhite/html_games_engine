@@ -21,11 +21,18 @@ type guessInput struct {
 	gameID      string
 	playerIndex int
 }
-type chatInput struct {
-	message     string
-	gameID      string
-	playerIndex int
+
+// refreshInput changes nothing; it makes the engine send every player the
+// current state, e.g. after someone joins.
+type refreshInput struct {
+	gameID string
 }
+
+func (ri *refreshInput) GameID() string                { return ri.gameID }
+func (ri *refreshInput) PlayerIndex() int              { return -1 }
+func (ri *refreshInput) Priority() int                 { return interfaces.PriorityNormal }
+func (ri *refreshInput) ChangeState(_ interfaces.Game) {}
+
 type exitGameInput struct {
 	gameID      string
 	playerIndex int
@@ -78,22 +85,6 @@ func (gi *guessInput) ChangeState(gameObj interfaces.Game) {
 	gState, ok := gameObj.(*hangman)
 	if ok && gi.playerIndex == gState.turn {
 		gState.guess(rune(gi.guess[0]), gi.playerIndex)
-	}
-}
-
-func (ci *chatInput) GameID() string {
-	return ci.gameID
-}
-
-func (ci *chatInput) PlayerIndex() int {
-	return ci.playerIndex
-}
-
-func (ci *chatInput) Priority() int { return interfaces.PriorityNormal }
-
-func (ci *chatInput) ChangeState(gameObj interfaces.Game) {
-	if gState, ok := gameObj.(*hangman); ok {
-		gState.chat(ci.message, ci.playerIndex)
 	}
 }
 

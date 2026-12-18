@@ -17,6 +17,7 @@ import (
 	"github.com/geofpwhite/html_games_engine/accounts/cache"
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
 	"github.com/geofpwhite/html_games_engine/accounts/store"
+	"github.com/geofpwhite/html_games_engine/config"
 
 	"github.com/gorilla/websocket"
 )
@@ -168,10 +169,11 @@ func (a *accountsAPI) loginHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "error logging in", http.StatusInternalServerError)
 		return
 	}
+	clearLegacySessionCookie(w)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    sessionKey,
-		Path:     "/games/accounts/",
+		Path:     sessionCookiePath(),
 		MaxAge:   int(sessionMaxAge.Seconds()),
 		HttpOnly: true,
 		Secure:   true,
@@ -193,16 +195,38 @@ func (a *accountsAPI) logoutHandler(w http.ResponseWriter, r *http.Request, user
 		}
 	}
 	a.closeConn(userID)
+	clearLegacySessionCookie(w)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
-		Path:     "/games/accounts/",
+		Path:     sessionCookiePath(),
 		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
 	w.WriteHeader(http.StatusOK)
+}
+
+// sessionCookiePath scopes the session cookie to the whole site, so the game
+// websockets (not just /accounts/*) receive it and can tell who is playing.
+func sessionCookiePath() string {
+	return config.BasePath() + "/"
+}
+
+// clearLegacySessionCookie expires the session cookie at the narrower path it
+// used to be set on. Browsers send the more specific cookie first, so a stale
+// copy left there would shadow the current one on /accounts/* requests.
+func clearLegacySessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     config.BasePath() + "/accounts/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 type changePasswordRequest struct {

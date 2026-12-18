@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<title>Challenge a Player</title>
+		{{ template "urls" . }}
 		{{ template "styles" . }}
 		<style>
 			.page-wrap { max-width: 560px; margin: 32px auto; padding: 0 20px; }
@@ -35,9 +36,9 @@
 </html>
 <script type="text/javascript">
 var gamePaths = {
-  connect4: function(id) { return '/connect4/' + id; },
-  tictactoe: function(id) { return '/tictactoe/' + id; },
-  connectthedots: function(id) { return '/connect-the-dots/' + id; },
+  connect4: function(id) { return BASE_PATH + '/connect4/' + id; },
+  tictactoe: function(id) { return BASE_PATH + '/tictactoe/' + id; },
+  connectthedots: function(id) { return BASE_PATH + '/connect-the-dots/' + id; },
 };
 
 var errorEl = document.getElementById('error');
@@ -49,10 +50,10 @@ var declineButton = document.getElementById('decline-button');
 var currentChallengeID = null;
 
 function loadOnlineUsers() {
-  fetch('/games/accounts/online')
+  fetch(BASE_PATH + '/accounts/online')
     .then(async response => {
       if (response.status === 401) {
-        window.location.href = '/games/login';
+        window.location.href = BASE_PATH + '/login';
         return;
       }
       if (!response.ok) {
@@ -94,7 +95,7 @@ function loadOnlineUsers() {
 
 function sendChallenge(targetUsername, gameType) {
   errorEl.textContent = '';
-  fetch('/games/accounts/challenge', {
+  fetch(BASE_PATH + '/accounts/challenge', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ targetUsername: targetUsername, gameType: gameType }),
@@ -112,7 +113,7 @@ function sendChallenge(targetUsername, gameType) {
 function respondToChallenge(accept) {
   if (!currentChallengeID) return;
   var action = accept ? 'accept' : 'decline';
-  fetch('/games/accounts/challenge/' + currentChallengeID + '/' + action, { method: 'POST' })
+  fetch(BASE_PATH + '/accounts/challenge/' + currentChallengeID + '/' + action, { method: 'POST' })
     .then(async response => {
       if (!response.ok) {
         throw new Error(await response.text());
@@ -137,8 +138,7 @@ acceptButton.onclick = function() { respondToChallenge(true); };
 declineButton.onclick = function() { respondToChallenge(false); };
 
 function connectWebSocket() {
-  var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  var socket = new WebSocket(protocol + '//' + window.location.host + '/games/accounts/ws');
+  var socket = new WebSocket(wsURL('/accounts/ws'));
 
   socket.onmessage = function(event) {
     var msg = JSON.parse(event.data);

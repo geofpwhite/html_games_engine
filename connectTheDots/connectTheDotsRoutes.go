@@ -12,6 +12,9 @@ import (
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
+	"github.com/geofpwhite/html_games_engine/chat"
+	"github.com/geofpwhite/html_games_engine/conns"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/html_games_engine/metrics"
 
@@ -20,7 +23,7 @@ import (
 )
 
 func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgrader,
-	games map[string]interfaces.Game, playerHashes map[string]*websocket.Conn, inputChannel *pq.PriorityChannel[interfaces.Input],
+	games *gameregistry.Registry, playerHashes *conns.Registry, inputChannel *pq.PriorityChannel[interfaces.Input],
 	sessions *gamesession.Tracker,
 ) {
 	r.HandleFunc("GET /connect-the-dots", func(w http.ResponseWriter, _ *http.Request) {
@@ -41,7 +44,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 	r.HandleFunc("GET /connect-the-dots/new_game", func(w http.ResponseWriter, _ *http.Request) {
 		c4, hash := NewGameConnectTheDots(8)
 		var g interfaces.Game = c4
-		games[hash] = g
+		games.Set(hash, g)
 		metrics.GamesPlayed.WithLabelValues("connectthedots").Inc()
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(hash); err != nil {
@@ -57,33 +60,32 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if err != nil || gameID == "" {
 			panic("/connect-the-dots/ws/:gameID gave an error")
 		}
-		gameObj := games[gameID]
+		gameObj := games.Get(gameID)
 		game := gameObj.(*connectTheDots)
 		playerHash := IDGenerator.GenerateID(10)
-		playerHashes[playerHash] = conn
-		switch game.playersConnected {
-		case 0:
-			game.players = append(game.players, &interfaces.Player{PlayerID: playerHash, GameID: gameID, PlayerIndex: 0})
-			game.playersConnected++
-		case 1:
-			game.players = append(game.players, &interfaces.Player{PlayerID: playerHash, GameID: gameID, PlayerIndex: 1})
-			game.playersConnected++
-		default:
+		playerHashes.Set(playerHash, conn)
+		// Checked before starting a session so a rejected third player doesn't
+		// leave an empty GameSessions row; addPlayer re-checks under the lock.
+		if game.full() {
 			return
 		}
-
-		sessionID, tracked := sessions.Start(req.Context(), req, "connectthedots")
-		if tracked {
-			game.players[len(game.players)-1].GameSessionID = sessionID
-		}
+		session, tracked := sessions.Start(req.Context(), req, "connectthedots")
 		defer func(ctx context.Context) {
 			conn.Close()
 			if tracked {
-				sessions.End(ctx, sessionID)
+				sessions.End(ctx, session.ID)
 			}
 		}(req.Context())
+		if !game.addPlayer(&interfaces.Player{
+			PlayerID:      playerHash,
+			GameID:        gameID,
+			GameSessionID: session.ID,
+			Username:      session.Username,
+		}) {
+			return
+		}
 
-		HandleWebSocketConnectTheDots(conn, inputChannel, gameObj.(*connectTheDots), false, playerHash, playerHashes, gameID)
+		HandleWebSocketConnectTheDots(conn, inputChannel, gameObj.(*connectTheDots), playerHash, gameID)
 	})
 
 	r.HandleFunc("GET /connect-the-dots/{gameID}", func(w http.ResponseWriter, req *http.Request) {
@@ -93,7 +95,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		}
 		str := "auto" + strings.Repeat(" auto", 14)
 		if err := tmpl.ExecuteTemplate(w, "connectTheDots.go.tmpl", map[string]any{
-			"Rows": games[gameID].(*connectTheDots).field, "SizeInt": 8, "GridTemplate": str, "SizeGrid": [7]int{},
+			"Rows": games.Get(gameID).(*connectTheDots).field, "SizeInt": 8, "GridTemplate": str, "SizeGrid": [7]int{},
 		}); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
@@ -103,12 +105,15 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 func HandleWebSocketConnectTheDots(conn *websocket.Conn,
 	inputChannel *pq.PriorityChannel[interfaces.Input],
 	game *connectTheDots,
-	_ bool,
 	hash string,
-	_ map[string]*websocket.Conn, gameID string,
+	gameID string,
 ) {
+	if err := inputChannel.Push(chat.NewSyncInput(gameID), interfaces.PriorityNormal); err != nil {
+		slog.Error("connectTheDots: input channel push failed", "error", err)
+		return
+	}
 	for {
-		messageType, p, err := conn.ReadMessage()
+		messageType, p, err := chat.ReadMessage(conn, inputChannel, gameID, hash)
 		if err != nil {
 			return
 		}
@@ -120,9 +125,15 @@ func HandleWebSocketConnectTheDots(conn *websocket.Conn,
 				coords := [2]int{}
 				numStrings := strings.Split(pString[2:], "-")
 				numString1, numString2 := numStrings[0], numStrings[1]
-				num, _ := strconv.Atoi(numString1)
+				num, err := strconv.Atoi(numString1)
+				if err != nil {
+					continue
+				}
 				coords[0] = num
-				num, _ = strconv.Atoi(numString2)
+				num, err = strconv.Atoi(numString2)
+				if err != nil {
+					continue
+				}
 				coords[1] = num
 
 				ctdaei := &connectTheDotsAddEdgeInput{

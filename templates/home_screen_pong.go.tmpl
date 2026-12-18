@@ -2,24 +2,25 @@
 <html lang="en">
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<title>Pong</title>
+		{{ template "urls" . }}
   <script type="text/javascript" >
-  const url = "https://geof.geofpwhite.us"
+  const url = BASE_PATH
 
   async function newgame(){
-    let x = await fetch(url+"/games/pong/new_game")
+    let x = await fetch(url+"/pong/new_game")
     let code = await x.text()
     code = code.substring(1,7)
-    window.location.href = url+ "/games/pong/" + code
+    window.location.href = url+ "/pong/" + code
 
   }
 
   function joingame(){
     const id = document.getElementById("gameID").value.trim()
-    if (id) window.location.href = url + "/games/pong/" + id
+    if (id) window.location.href = url + "/pong/" + id
   }
   </script>
   {{ template "styles" . }}

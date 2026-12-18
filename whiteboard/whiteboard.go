@@ -6,13 +6,18 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"slices"
+	"sync"
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
+	"github.com/geofpwhite/html_games_engine/chat"
 	"github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/paint"
 )
 
 type whiteboard struct {
+	chat.Room
+	mut        *sync.RWMutex
 	img        image.RGBA
 	lastChange drawChange
 	players    []*interfaces.Player
@@ -37,6 +42,8 @@ func (di *drawInput) PlayerIndex() int { return -1 }
 func (di *drawInput) Priority() int    { return interfaces.PriorityNormal }
 func (di *drawInput) ChangeState(gameObj interfaces.Game) {
 	if gState, ok := gameObj.(*whiteboard); ok {
+		gState.mut.Lock()
+		defer gState.mut.Unlock()
 		bounds := gState.img.Bounds()
 		r := di.radius
 		for dx := -r; dx <= r; dx++ {
@@ -63,6 +70,8 @@ func (ci *clearInput) PlayerIndex() int { return -1 }
 func (ci *clearInput) Priority() int    { return interfaces.PriorityNormal }
 func (ci *clearInput) ChangeState(gameObj interfaces.Game) {
 	if gState, ok := gameObj.(*whiteboard); ok {
+		gState.mut.Lock()
+		defer gState.mut.Unlock()
 		fillWhite(&gState.img)
 		gState.needsFull = true
 	}
@@ -80,6 +89,8 @@ func (li *lineInput) PlayerIndex() int { return -1 }
 func (li *lineInput) Priority() int    { return interfaces.PriorityNormal }
 func (li *lineInput) ChangeState(gameObj interfaces.Game) {
 	if gState, ok := gameObj.(*whiteboard); ok {
+		gState.mut.Lock()
+		defer gState.mut.Unlock()
 		paint.DrawLine(&gState.img,
 			paint.Coords{
 				X: li.x1,
@@ -108,6 +119,8 @@ func (ri *rectInput) ChangeState(gameObj interfaces.Game) {
 	if !ok {
 		return
 	}
+	gState.mut.Lock()
+	defer gState.mut.Unlock()
 	if ri.thetaDeg != 0 {
 		theta := ri.thetaDeg * math.Pi / 180
 		paint.DrawRotatedRectangle(
@@ -158,6 +171,8 @@ func (ci *circleInput) PlayerIndex() int { return -1 }
 func (ci *circleInput) Priority() int    { return interfaces.PriorityNormal }
 func (ci *circleInput) ChangeState(gameObj interfaces.Game) {
 	if gState, ok := gameObj.(*whiteboard); ok {
+		gState.mut.Lock()
+		defer gState.mut.Unlock()
 		center := paint.Coords{X: ci.x, Y: ci.y}
 		if ci.filled {
 			paint.DrawFilledCircle(&gState.img, ci.clr, ci.radius, center)
@@ -181,12 +196,22 @@ func fillWhite(img *image.RGBA) {
 func NewWhiteboard(w, h int) (*whiteboard, string) {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	fillWhite(img)
-	wb := whiteboard{img: *img}
+	wb := whiteboard{img: *img, mut: &sync.RWMutex{}}
 	return &wb, IDGenerator.GenerateID(6)
 }
 
 func (wb *whiteboard) Players() []*interfaces.Player {
-	return wb.players
+	wb.mut.RLock()
+	defer wb.mut.RUnlock()
+	return slices.Clone(wb.players)
+}
+
+// addPlayer adds p as the newest participant.
+func (wb *whiteboard) addPlayer(p *interfaces.Player) {
+	wb.mut.Lock()
+	defer wb.mut.Unlock()
+	p.PlayerIndex = len(wb.players)
+	wb.players = append(wb.players, p)
 }
 
 // ConsumeWinners always returns nil - a whiteboard is collaborative, not competitive.
@@ -209,13 +234,16 @@ type whiteboardFull struct {
 }
 
 func (wb *whiteboard) JSON() interfaces.ClientState {
-	if wb.needsFull {
-		wb.needsFull = false
+	wb.mut.Lock()
+	full := wb.needsFull
+	wb.needsFull = false
+	c := wb.lastChange
+	wb.mut.Unlock()
+	if full {
 		if pngBytes, err := wb.encodedPNG(); err == nil {
 			return whiteboardFull{Type: "full", Png: pngBytes}
 		}
 	}
-	c := wb.lastChange
 	return whiteboardDelta{
 		Type:   "delta",
 		X:      c.x,
@@ -228,9 +256,14 @@ func (wb *whiteboard) JSON() interfaces.ClientState {
 	}
 }
 
+// encodedPNG encodes the current canvas. It copies the pixels under the lock
+// and encodes the copy after unlocking, so drawing isn't held up by the encode.
 func (wb *whiteboard) encodedPNG() ([]byte, error) {
+	wb.mut.RLock()
+	img := image.RGBA{Pix: slices.Clone(wb.img.Pix), Stride: wb.img.Stride, Rect: wb.img.Rect}
+	wb.mut.RUnlock()
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, &wb.img); err != nil {
+	if err := png.Encode(&buf, &img); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

@@ -7,14 +7,15 @@ import (
 	"time"
 
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/pq"
 )
 
 func GameLoop(
 	inputChannel *pq.PriorityChannel[interfaces.Input],
-	outputChannel *pq.PriorityChannel[string],
-	games map[string]interfaces.Game,
+	outputChannel *pq.PriorityChannel[interfaces.Output],
+	games *gameregistry.Registry,
 	sessions *gamesession.Tracker,
 	ctx context.Context,
 ) {
@@ -26,13 +27,15 @@ func GameLoop(
 		lastTick := time.Now()
 		for interval := range ticker.C {
 			mu.Lock()
-			for id, game := range games {
+			games.DeleteFunc(func(_ string, game interfaces.Game) bool {
 				if lastTick.Compare(lastModified[game]) > 0 {
 					// close the game
 					// hmm
-					delete(games, id)
+					delete(lastModified, game) // stop tracking it too, so the map doesn't grow forever
+					return true
 				}
-			}
+				return false
+			})
 			mu.Unlock()
 			lastTick = interval
 		}
@@ -45,7 +48,7 @@ func GameLoop(
 		}
 		mu.Lock() // noop unless we are cleaning up
 		gameID := userInput.GameID()
-		game, ok := games[gameID]
+		game, ok := games.Lookup(gameID)
 		if !ok {
 			mu.Unlock()
 			continue
@@ -63,7 +66,11 @@ func GameLoop(
 			}
 		}
 		lastModified[game] = time.Now()
-		if err := outputChannel.Push(gameID, priority); err != nil {
+		kind := interfaces.OutputState
+		if k, ok := userInput.(interfaces.OutputKinder); ok {
+			kind = k.OutputKind()
+		}
+		if err := outputChannel.Push(interfaces.Output{GameID: gameID, Kind: kind}, priority); err != nil {
 			slog.Error("gameLoop: output channel push failed", "error", err)
 			mu.Unlock()
 			break

@@ -3,9 +3,11 @@
 <html>
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<title>Connect the Dots</title>
+		{{ template "urls" . }}
   {{ template "styles" . }}
+  {{ template "chat" . }}
   <style>
     .ver-0 {
       position: relative;
@@ -140,11 +142,14 @@
     gamecode = gamecode.substring(gamecode.indexOf("ts/") + 3);
     console.log(gamecode);
     const socket = new WebSocket(
-      "wss://geof.geofpwhite.us/games/connect-the-dots/ws/" + gamecode
+      wsURL("/connect-the-dots/ws/" + gamecode)
     );
+
+    GameChat.init((msg) => socket.send(msg));
 
     socket.onmessage = (event) => {
       let obj = JSON.parse(event.data);
+      if (GameChat.handle(obj)) return;
       let newRows = obj["Field"];
       let i = 0;
       let j = 0;

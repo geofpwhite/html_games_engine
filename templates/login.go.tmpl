@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<title>Login</title>
+		{{ template "urls" . }}
 		{{ template "styles" . }}
 	</head>
 	<body>
@@ -38,7 +39,7 @@ document.getElementById('login-form').addEventListener('submit', function(event)
   var errorEl = document.getElementById('error');
   errorEl.textContent = '';
 
-  fetch('/games/accounts/login', {
+  fetch(BASE_PATH + '/accounts/login', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -52,7 +53,7 @@ document.getElementById('login-form').addEventListener('submit', function(event)
     return response.json();
   })
   .then(data => {
-    window.location.href = '/';
+    window.location.href = BASE_PATH + '/';
   })
   .catch((error) => {
     errorEl.textContent = 'Login failed: ' + error.message;

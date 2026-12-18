@@ -2,11 +2,13 @@
 <html lang="en">
 
 <head>
-	<link rel="icon" type="image/png" href="/games/favicon.png">
+	<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Whiteboard</title>
+  {{ template "urls" . }}
   {{ template "styles" . }}
+  {{ template "chat" . }}
   <style>
     body {
       display: flex;
@@ -125,7 +127,8 @@
 
   <script>
     const gamecode = window.location.href.split("ard/")[1];
-    const socket = new WebSocket("wss://geof.geofpwhite.us/games/whiteboard/ws/" + gamecode);
+    const socket = new WebSocket(wsURL("/whiteboard/ws/" + gamecode));
+    GameChat.init((msg) => socket.send(msg));
 
     const canvas = document.getElementById("whiteboard");
     const ctx = canvas.getContext("2d");
@@ -159,6 +162,7 @@
 
     socket.onmessage = (event) => {
       const obj = JSON.parse(event.data);
+      if (GameChat.handle(obj)) return;
       if (obj.type === "full") {
         const img = new Image();
         img.onload = () => {

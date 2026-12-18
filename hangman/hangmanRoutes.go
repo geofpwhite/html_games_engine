@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
-	"strconv"
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
+	"github.com/geofpwhite/html_games_engine/chat"
+	"github.com/geofpwhite/html_games_engine/conns"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/html_games_engine/metrics"
 
@@ -19,7 +21,7 @@ import (
 )
 
 func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgrader,
-	games map[string]interfaces.Game, playerHashes map[string]*websocket.Conn, inputChannel *pq.PriorityChannel[interfaces.Input],
+	games *gameregistry.Registry, playerHashes *conns.Registry, inputChannel *pq.PriorityChannel[interfaces.Input],
 	sessions *gamesession.Tracker,
 ) {
 	r.Handle("GET /hangman_game/", http.StripPrefix("/hangman_game/", http.FileServer(http.Dir("./build_hangman/"))))
@@ -48,7 +50,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 	r.HandleFunc("GET /hangman/new_game", func(w http.ResponseWriter, _ *http.Request) {
 		gState := newGameHangman()
 		var game interfaces.Game = gState
-		games[gState.gameID] = game
+		games.Set(gState.gameID, game)
 		metrics.GamesPlayed.WithLabelValues("hangman").Inc()
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"gameID":%q}`, gState.gameID)
@@ -63,12 +65,12 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if hash == "" {
 			return
 		}
-		if playerHashes[hash] == nil {
+		if _, ok := playerHashes.Get(hash); !ok {
 			fmt.Fprint(w, "-1")
 			return
 		}
 		var gameID string
-		for i, g := range games {
+		for i, g := range games.All() {
 			if reflect.TypeOf(g) == reflect.TypeFor[*hangman]() {
 				for _, p := range g.(*hangman).Players() {
 					if p.PlayerID == hash {
@@ -83,14 +85,14 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 	r.HandleFunc("GET /hangman/exit_game/{playerHash}/{gameID}", func(_ http.ResponseWriter, req *http.Request) {
 		playerHash := req.PathValue("playerHash")
 		gameID := req.PathValue("gameID")
-		_player := playerHashes[playerHash]
-		if _player == nil || games[gameID] == nil {
+		game, isHangman := games.Get(gameID).(*hangman)
+		if _, ok := playerHashes.Get(playerHash); !ok || !isHangman {
 			return
 		}
-		playerIndex := slices.IndexFunc(games[gameID].(*hangman).players,
+		playerIndex := slices.IndexFunc(game.Players(),
 			func(p *interfaces.Player) bool { return p.PlayerID == playerHash })
 
-		delete(playerHashes, playerHash)
+		playerHashes.Delete(playerHash)
 		egi := &exitGameInput{gameID, playerIndex}
 		if err := inputChannel.Push(egi, egi.Priority()); err != nil {
 			slog.Error(err.Error())
@@ -109,11 +111,11 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 			return
 		}
 
-		if games[gameID] != nil {
-			sessionID, tracked := sessions.Start(req.Context(), req, "hangman")
-			handleWebSocketHangman(conn, inputChannel, games[gameID], true, playerHash, playerHashes, sessionID)
+		if game := games.Get(gameID); game != nil {
+			session, tracked := sessions.Start(req.Context(), req, "hangman")
+			handleWebSocketHangman(conn, inputChannel, game, true, playerHash, playerHashes, session)
 			if tracked {
-				sessions.End(req.Context(), sessionID)
+				sessions.End(req.Context(), session.ID)
 			}
 		} else {
 			if err := conn.WriteJSON(hangmanClientState{Hash: "undefined", Warning: "1"}); err != nil {
@@ -129,106 +131,69 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if err != nil || gameID == "" {
 			panic("/hangman/ws/:gameID gave an error")
 		}
-		sessionID, tracked := sessions.Start(req.Context(), req, "hangman")
-		handleWebSocketHangman(conn, inputChannel, games[gameID], false, "", playerHashes, sessionID)
+		session, tracked := sessions.Start(req.Context(), req, "hangman")
+		handleWebSocketHangman(conn, inputChannel, games.Get(gameID), false, "", playerHashes, session)
 		if tracked {
-			sessions.End(req.Context(), sessionID)
+			sessions.End(req.Context(), session.ID)
 		}
 	})
 }
 
-func handleWebSocketHangman( //nolint:funlen // It's gonna get a little messy
+// reconnectHangman swaps hash's old connection for conn. It reports false
+// (having told the client and closed conn) if hash isn't in the game.
+func reconnectHangman(
+	conn *websocket.Conn,
+	gState *hangman,
+	hash string,
+	playerHashes *conns.Registry,
+	session gamesession.Session,
+) bool {
+	conn2, ok := playerHashes.Get(hash)
+	if !ok {
+		return true
+	}
+	if err := conn2.Close(); err != nil {
+		slog.Error(err.Error())
+	}
+	if !gState.reattach(hash, session.ID) {
+		// conn isn't registered yet, so this write can't race the OutputLoop.
+		if err := conn.WriteJSON(hangmanClientState{Hash: "undefined", Warning: "2"}); err != nil {
+			slog.Error(err.Error())
+		}
+		conn.Close()
+		return false
+	}
+	playerHashes.Set(hash, conn)
+	return true
+}
+
+func handleWebSocketHangman(
 	conn *websocket.Conn,
 	inputChannel *pq.PriorityChannel[interfaces.Input],
 	gameObj interfaces.Game,
 	reconnect bool,
 	hash string,
-	playerHashes map[string]*websocket.Conn,
-	sessionID int32,
+	playerHashes *conns.Registry,
+	session gamesession.Session,
 ) {
 	gState, ok := gameObj.(*hangman)
 	if !ok {
 		return
 	}
-	var playerIndex int
-	if reconnect { //nolint:nestif // It's gonna get a little messy
-		conn2 := playerHashes[hash]
-		if conn2 != nil {
-			if err := conn2.Close(); err != nil {
-				slog.Error(err.Error())
-			}
-			playerIndex = slices.IndexFunc(gState.players, func(p *interfaces.Player) bool { return p.PlayerID == hash })
-			if playerIndex == -1 {
-				if err := conn.WriteJSON(hangmanClientState{Hash: "undefined", Warning: "2"}); err != nil {
-					slog.Error(err.Error())
-				}
-				conn.Close()
-				return
-			}
-			gState.players[playerIndex].GameSessionID = sessionID
-			playerHashes[hash] = conn
+	if reconnect {
+		if !reconnectHangman(conn, gState, hash, playerHashes, session) {
+			return
 		}
 	} else {
-		playerIndex = len(gState.players)
-		playerHash := IDGenerator.GenerateID(32)
-		hash = playerHash
-		newPlayer := interfaces.Player{
-			Username:      "Player " + strconv.Itoa(playerIndex+1),
-			PlayerID:      playerHash,
-			GameSessionID: sessionID,
-		}
-		gState.newPlayer(newPlayer)
-
-		playerHashes[playerHash] = conn
-		usernames := []string{}
-		for _, p := range gState.players {
-			usernames = append(usernames, p.Username)
-		}
-		if err := conn.WriteJSON(hangmanClientState{
-			Players:        usernames,
-			Turn:           gState.turn,
-			Host:           gState.curHostIndex,
-			RevealedWord:   gState.revealedWord,
-			GuessesLeft:    gState.guessesLeft,
-			LettersGuessed: gState.guessed,
-			NeedNewWord:    gState.needNewWord,
-			Warning:        "",
-			PlayerIndex:    playerIndex,
-			Winner:         gState.winner,
-			GameID:         gState.gameID,
-			ChatLogs:       gState.chatLogs,
-			Hash:           playerHash,
-		}); err != nil {
-			slog.Error(err.Error())
-		}
+		hash = IDGenerator.GenerateID(32)
+		gState.newPlayer(interfaces.Player{
+			Username:      session.Username, // "" -> newPlayer names them "Player N"
+			PlayerID:      hash,
+			GameSessionID: session.ID,
+		})
+		playerHashes.Set(hash, conn)
 	}
 	defer conn.Close()
-	usernames := []string{}
-	for _, p := range gState.players {
-		usernames = append(usernames, p.Username)
-	}
-
-	currentState := hangmanClientState{
-		Players:        usernames,
-		Turn:           gState.turn,
-		Host:           gState.curHostIndex,
-		RevealedWord:   gState.revealedWord,
-		GuessesLeft:    gState.guessesLeft,
-		LettersGuessed: gState.guessed,
-		NeedNewWord:    gState.needNewWord,
-		Warning:        "",
-		PlayerIndex:    playerIndex,
-		Winner:         gState.winner,
-		GameID:         gState.gameID,
-		ChatLogs:       gState.chatLogs,
-	}
-
-	for i, player := range gState.players {
-		currentState.PlayerIndex = i
-		if err := playerHashes[player.PlayerID].WriteJSON(currentState); err != nil {
-			slog.Error(err.Error())
-		}
-	}
 
 	// push enqueues inp and reports whether it succeeded, logging on failure.
 	// A Push only fails once inputChannel has been closed (server shutdown),
@@ -241,18 +206,30 @@ func handleWebSocketHangman( //nolint:funlen // It's gonna get a little messy
 		return true
 	}
 
+	// Everyone (including this player) gets the new state from the OutputLoop,
+	// which is the only goroutine that writes to registered connections.
+	if !push(&refreshInput{gameID: gState.gameID}) {
+		return
+	}
+	if !push(chat.NewSyncInput(gState.gameID)) {
+		return
+	}
+
 	for {
-		messageType, p, err := conn.ReadMessage()
+		messageType, p, err := chat.ReadMessage(conn, inputChannel, gState.gameID, hash)
 		if err != nil {
 			return
 		}
 
 		GameID := gState.gameID
-		PlayerIndex := slices.IndexFunc(gState.players, func(p *interfaces.Player) bool {
+		PlayerIndex := slices.IndexFunc(gState.Players(), func(p *interfaces.Player) bool {
 			return p.PlayerID == hash
 		})
 		if messageType == websocket.TextMessage { //nolint:nestif // It's gonna get a little messy
 			pString := string(p)
+			if len(pString) < 2 {
+				continue
+			}
 			switch pString[:2] {
 			case "g:":
 				Guess := pString[2:]
@@ -269,12 +246,6 @@ func handleWebSocketHangman( //nolint:funlen // It's gonna get a little messy
 			case "w:":
 				Word := pString[2:]
 				inp := &newWordInput{gameID: GameID, playerIndex: PlayerIndex, newWord: Word}
-				if !push(inp) {
-					return
-				}
-			case "c:":
-				Chat := pString[2:]
-				inp := &chatInput{gameID: GameID, playerIndex: PlayerIndex, message: Chat}
 				if !push(inp) {
 					return
 				}

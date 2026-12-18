@@ -2,23 +2,27 @@
 <html lang="en">
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>Connect 4</title>
+		{{ template "urls" . }}
+  {{ template "chat" . }}
   <script type="text/javascript">
     let gamecode = window.location.href;
     gamecode = gamecode.substring(gamecode.indexOf("4/") + 2);
     console.log(gamecode);
-    const socket = new WebSocket("wss://geof.geofpwhite.us/games/connect4/ws/" + gamecode);
+    const socket = new WebSocket(wsURL("/connect4/ws/" + gamecode));
     function insert(team, column) {
       socket.send(team + "," + column);
     }
     function rotate() {
       socket.send("r");
     }
+    GameChat.init((msg) => socket.send(msg));
     socket.onmessage = (event) => {
       let obj = JSON.parse(event.data);
+      if (GameChat.handle(obj)) return;
       let ary = obj["Field"]
       for (let i = 0; i < 8; i++) {
         for (let j = 0; j < 8; j++) {

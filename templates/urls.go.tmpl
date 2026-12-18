@@ -1,0 +1,13 @@
+{{ define "urls" }}
+<script type="text/javascript">
+  // BASE_PATH is the URL prefix the site is served under: "/games" in
+  // production, "" when running locally. The server sets it from the
+  // BASE_PATH environment variable (see config.BasePath).
+  window.BASE_PATH = {{ base }};
+  // wsURL turns a site path like "/connect4/ws/abc" into a websocket URL on
+  // whichever host served this page.
+  window.wsURL = function (path) {
+    return (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + window.BASE_PATH + path;
+  };
+</script>
+{{ end }}

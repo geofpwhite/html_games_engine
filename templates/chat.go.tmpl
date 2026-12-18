@@ -1,0 +1,197 @@
+{{ define "chat" }}
+{{/*
+  Shared in-game chat widget. Include it in <head>, before the game's own
+  script, so GameChat exists before the socket's first message:
+
+    {{ template "chat" . }}
+    ...
+    socket.onmessage = (event) => {
+      const obj = JSON.parse(event.data);
+      if (GameChat.handle(obj)) return;   // chat payloads stop here
+      ...game state handling...
+    };
+    GameChat.init((msg) => socket.send(msg));
+
+  The server side is the chat package (chat.Room / chat.Parse).
+*/}}
+<style>
+  #game-chat-toggle {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 1001;
+  }
+  #game-chat-toggle .game-chat-badge {
+    display: inline-block;
+    min-width: 18px;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--danger, #ff6b6b);
+    color: #fff;
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+  }
+  #game-chat {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 300px;
+    max-width: 100%;
+    height: 100%;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 10px 64px;
+    box-sizing: border-box;
+    background-color: var(--surface, #20233a);
+    border-left: 1px solid var(--border, #33395c);
+    color: var(--text, #eef0fb);
+    text-align: left;
+    z-index: 1000;
+  }
+  #game-chat.open { display: flex; }
+  #game-chat h2 { margin: 0; font-size: 18px; }
+  #game-chat-log { flex: 1; overflow-y: auto; }
+  .game-chat-msg {
+    border: 1px solid var(--border, #33395c);
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin: 6px 0;
+    overflow-wrap: anywhere;
+  }
+  .game-chat-sender {
+    display: block;
+    color: var(--text-dim, #a8adc9);
+    font-size: 12px;
+  }
+  #game-chat-form { display: flex; gap: 6px; }
+  #game-chat-input { flex: 1; min-width: 0; }
+</style>
+<script type="text/javascript">
+  window.GameChat = (function () {
+    var PREFIX = "chat:";
+    var sendFn = null;
+    var messages = [];
+    var open = false;
+    var lastSeen = 0;      // timestamp (ms) of the newest message the user has seen
+    var firstPayload = true;
+    var els = null;
+
+    function newestAt() {
+      return messages.length ? Date.parse(messages[messages.length - 1].at) : 0;
+    }
+
+    function build() {
+      if (els) return;
+      var toggle = document.createElement("button");
+      toggle.id = "game-chat-toggle";
+      toggle.type = "button";
+
+      var panel = document.createElement("div");
+      panel.id = "game-chat";
+      var title = document.createElement("h2");
+      title.textContent = "Chat";
+      var log = document.createElement("div");
+      log.id = "game-chat-log";
+      var form = document.createElement("form");
+      form.id = "game-chat-form";
+      var input = document.createElement("input");
+      input.id = "game-chat-input";
+      input.type = "text";
+      input.maxLength = 500;
+      input.placeholder = "Say something...";
+      input.autocomplete = "off";
+      var sendBtn = document.createElement("button");
+      sendBtn.type = "submit";
+      sendBtn.textContent = "Send";
+      form.appendChild(input);
+      form.appendChild(sendBtn);
+      panel.appendChild(title);
+      panel.appendChild(log);
+      panel.appendChild(form);
+      document.body.appendChild(panel);
+      document.body.appendChild(toggle);
+
+      toggle.onclick = function () {
+        open = !open;
+        if (open) {
+          lastSeen = newestAt();
+          setTimeout(function () { input.focus(); }, 0);
+        }
+        render();
+      };
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        var text = input.value.trim();
+        if (!text || !sendFn) return;
+        sendFn(PREFIX + text);
+        input.value = "";
+      };
+      // Keep game keyboard shortcuts from firing while typing.
+      input.addEventListener("keydown", function (e) { e.stopPropagation(); });
+
+      els = { toggle: toggle, panel: panel, log: log };
+      render();
+    }
+
+    function render() {
+      if (!els) return;
+      if (open) lastSeen = newestAt();
+      var unread = 0;
+      for (var i = 0; i < messages.length; i++) {
+        if (Date.parse(messages[i].at) > lastSeen) unread++;
+      }
+      els.toggle.textContent = open ? "Close chat" : "Chat";
+      if (unread > 0 && !open) {
+        var badge = document.createElement("span");
+        badge.className = "game-chat-badge";
+        badge.textContent = unread > 99 ? "99+" : String(unread);
+        els.toggle.appendChild(badge);
+      }
+      els.panel.classList.toggle("open", open);
+
+      var atBottom = els.log.scrollHeight - els.log.scrollTop - els.log.clientHeight < 40;
+      els.log.replaceChildren();
+      for (var j = 0; j < messages.length; j++) {
+        var m = messages[j];
+        var row = document.createElement("div");
+        row.className = "game-chat-msg";
+        var sender = document.createElement("span");
+        sender.className = "game-chat-sender";
+        sender.textContent = m.sender;
+        var text = document.createElement("div");
+        text.textContent = m.text;
+        row.appendChild(sender);
+        row.appendChild(text);
+        els.log.appendChild(row);
+      }
+      if (atBottom) els.log.scrollTop = els.log.scrollHeight;
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", build);
+    } else {
+      build();
+    }
+
+    return {
+      // init sets how a raw chat message ("chat:<text>") is sent on the game's socket.
+      init: function (fn) { sendFn = fn; },
+      // handle consumes a server message; it returns true if it was a chat payload.
+      handle: function (data) {
+        if (!data || data.type !== "chat") return false;
+        messages = data.messages || [];
+        if (firstPayload) {
+          // Don't flag the history a player gets on joining as unread.
+          firstPayload = false;
+          lastSeen = newestAt();
+        }
+        render();
+        return true;
+      }
+    };
+  })();
+</script>
+{{ end }}

@@ -2,23 +2,27 @@
 <html lang="en">
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>Tic Tac Toe</title>
+		{{ template "urls" . }}
+  {{ template "chat" . }}
   <script type="text/javascript">
     let gamecode = window.location.href;
     gamecode = gamecode.substring(gamecode.indexOf("toe/") + 4);
     console.log(gamecode);
-    const socket = new WebSocket("wss://geof.geofpwhite.us/games/tictactoe/ws/" + gamecode);
+    const socket = new WebSocket(wsURL("/tictactoe/ws/" + gamecode));
     
     function move(x,y) {
       str = ""+x+""+y+""
 
       socket.send(JSON.stringify({x: x,y: y,gameID: gamecode}));
     }
+    GameChat.init((msg) => socket.send(msg));
     socket.onmessage = (event) => {
       let obj = JSON.parse(event.data);
+      if (GameChat.handle(obj)) return;
       let ary = obj["Field"]
       for (let i = 0; i < 3; i++) {
         for (let j = 0; j < 3; j++) {

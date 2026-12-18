@@ -12,6 +12,9 @@ import (
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
+	"github.com/geofpwhite/html_games_engine/chat"
+	"github.com/geofpwhite/html_games_engine/conns"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 	"github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/html_games_engine/metrics"
 	"github.com/geofpwhite/pq"
@@ -22,8 +25,8 @@ func Routes(
 	r *http.ServeMux,
 	tmpl *template.Template,
 	upgrader *websocket.Upgrader,
-	games map[string]interfaces.Game,
-	playerHashes map[string]*websocket.Conn,
+	games *gameregistry.Registry,
+	playerHashes *conns.Registry,
 	inputChannel *pq.PriorityChannel[interfaces.Input],
 	sessions *gamesession.Tracker,
 ) {
@@ -37,7 +40,7 @@ func Routes(
 		width := queryInt(req, "w", 1000, 100, 4000)
 		height := queryInt(req, "h", 500, 100, 4000)
 		wb, hash := NewWhiteboard(width, height)
-		games[hash] = wb
+		games.Set(hash, wb)
 		metrics.GamesPlayed.WithLabelValues("whiteboard").Inc()
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(hash); err != nil {
@@ -51,7 +54,7 @@ func Routes(
 		if err != nil || gameID == "" {
 			return
 		}
-		gameObj, ok := games[gameID]
+		gameObj, ok := games.Lookup(gameID)
 		if !ok {
 			conn.Close()
 			return
@@ -63,7 +66,7 @@ func Routes(
 		}
 
 		playerHash := IDGenerator.GenerateID(10)
-		playerHashes[playerHash] = conn
+		playerHashes.Set(playerHash, conn)
 
 		// Send the full current image before registering the player so the
 		// output loop doesn't race with this initial write.
@@ -75,21 +78,21 @@ func Routes(
 			}
 		}
 
-		wb.players = append(wb.players, &interfaces.Player{
-			PlayerID:    playerHash,
-			GameID:      gameID,
-			PlayerIndex: len(wb.players),
+		session, tracked := sessions.Start(req.Context(), req, "whiteboard")
+		wb.addPlayer(&interfaces.Player{
+			PlayerID:      playerHash,
+			GameID:        gameID,
+			GameSessionID: session.ID,
+			Username:      session.Username,
 		})
-
-		sessionID, tracked := sessions.Start(req.Context(), req, "whiteboard")
 		defer func(ctx context.Context) {
 			conn.Close()
 			if tracked {
-				sessions.End(ctx, sessionID)
+				sessions.End(ctx, session.ID)
 			}
 		}(req.Context())
 
-		HandleWebSocketWhiteboard(conn, inputChannel, gameID)
+		HandleWebSocketWhiteboard(conn, inputChannel, gameID, playerHash)
 	})
 
 	r.HandleFunc("GET /whiteboard/{gameID}", func(w http.ResponseWriter, req *http.Request) {
@@ -115,6 +118,7 @@ func queryInt(req *http.Request, key string, def, minVal, maxVal int) int {
 func HandleWebSocketWhiteboard(conn *websocket.Conn, //nolint:funlen // websocket message loop will get messy
 	inputChannel *pq.PriorityChannel[interfaces.Input],
 	gameID string,
+	playerID string,
 ) {
 	// push enqueues inp and reports whether it succeeded, logging on failure.
 	// A Push only fails once inputChannel has been closed (server shutdown),
@@ -127,8 +131,12 @@ func HandleWebSocketWhiteboard(conn *websocket.Conn, //nolint:funlen // websocke
 		return true
 	}
 
+	if !push(chat.NewSyncInput(gameID)) {
+		return
+	}
+
 	for {
-		messageType, p, err := conn.ReadMessage()
+		messageType, p, err := chat.ReadMessage(conn, inputChannel, gameID, playerID)
 		if err != nil {
 			return
 		}

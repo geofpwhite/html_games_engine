@@ -2,12 +2,14 @@
 <html lang="en">
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<title>Hangman</title>
+		{{ template "urls" . }}
 
   {{ template "styles" . }}
+  {{ template "chat" . }}
   <style>
   body {
     text-align: center;
@@ -67,28 +69,6 @@
   .right-arm { left: 30%; transform: rotate(45deg); }
   .left-arm { left: 70%; transform: rotate(-45deg); }
 
-  .chat-sidebar {
-    position: fixed;
-    top: 0;
-    right: 0;
-    width: 300px;
-    height: 100%;
-    background-color: var(--surface);
-    border-left: 1px solid var(--border);
-    overflow-y: auto;
-    padding: 10px;
-    box-sizing: border-box;
-    text-align: left;
-  }
-  .chat-sidebar .container {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px;
-    margin: 10px 0;
-    overflow: auto;
-  }
-  .time-right { float: right; color: var(--text-dim); margin-left: 10px; font-size: 12px; }
-  .time-left { float: left; color: var(--text-dim); margin-right: 10px; font-size: 12px; }
   </style>
 	</head>
 
@@ -116,13 +96,11 @@
 		<div class="new-word-input-box" id="new-word-box"></div>
 		<div class="letter-grid" id="letter-grid"></div>
 
-		<button id="open-chat" type="button">Toggle Chat</button>
-		<div id="chat-container"></div>
 
 		<h2>game code {{ .GameID }}</h2>
 
   <script type="text/javascript">
-    const url = "https://geof.geofpwhite.us"
+    const url = BASE_PATH
     const gameID = "{{ .GameID }}"
     const HOST_WINS = 1
     const HOST_LOSES = 2
@@ -160,7 +138,6 @@
       lettersGuessed: "",
       guessesLeft: -1,
       winner: -1,
-      chatLogs: [],
       hash: "",
     }
 
@@ -180,7 +157,6 @@
       if (gs.lettersGuessed !== undefined && gs.lettersGuessed !== null) state.lettersGuessed = gs.lettersGuessed
       if (gs.guessesLeft !== undefined && gs.guessesLeft !== -1) state.guessesLeft = gs.guessesLeft
       if (gs.playerIndex !== undefined && gs.playerIndex !== -1) state.playerIndex = gs.playerIndex
-      state.chatLogs = gs.chatLogs ? gs.chatLogs : []
       state.winner = gs.winner
     }
 
@@ -190,7 +166,7 @@
       const el = document.getElementById('stick-figure-container')
       if (!hasState) { el.innerHTML = ''; return }
       if (state.winner === HOST_LOSES) {
-        el.innerHTML = '<img src="/games/hangman/grateful.jpeg" alt="" class="grateful-man">'
+        el.innerHTML = '<img src="' + url + '/hangman/grateful.jpeg" alt="" class="grateful-man">'
         return
       }
       const g = state.guessesLeft
@@ -333,37 +309,6 @@
       })
     }
 
-    let openChat = false
-    function renderChat() {
-      document.getElementById('open-chat').onclick = () => {
-        openChat = !openChat
-        renderChat()
-      }
-      const el = document.getElementById('chat-container')
-      if (!openChat) { el.innerHTML = ''; return }
-      const you = state.players[state.playerIndex]
-      const messages = state.chatLogs.map((c) => {
-        const mine = c.sender === you
-        return '<div class="container">' +
-          '<p>' + escapeHTML(c.message) + '</p>' +
-          '<span class="' + (mine ? 'time-right' : 'time-left') + '">' + escapeHTML(c.sender) + '</span>' +
-          '</div>'
-      }).join('')
-      el.innerHTML =
-        '<div class="chat-sidebar">' +
-        '<h2>Chat Messages</h2>' +
-        messages +
-        '<input type="text" id="chat-input">' +
-        '<button id="chat-send" type="button">Send</button>' +
-        '</div>'
-      const input = document.getElementById('chat-input')
-      const sendChat = () => {
-        if (input.value) { send('c:' + input.value); input.value = '' }
-      }
-      document.getElementById('chat-send').onclick = sendChat
-      input.onkeyup = (e) => { if (e.key === 'Enter') sendChat() }
-    }
-
     function render() {
       renderStickFigure()
       renderTurnHostDisplay()
@@ -374,7 +319,6 @@
       renderUsernameBox()
       renderNewWordBox()
       renderLetterGrid()
-      renderChat()
     }
 
     // --- websocket ---
@@ -387,8 +331,8 @@
     document.getElementById('exit-game-btn').onclick = () => {
       const hash = state.hash || getCookie('hash')
       setCookie('hash', '')
-      fetch(url + '/games/hangman/exit_game/' + hash + '/' + gameID).then(() => {
-        window.location.href = url + '/games/hangman'
+      fetch(url + '/hangman/exit_game/' + hash + '/' + gameID).then(() => {
+        window.location.href = url + '/hangman'
       })
     }
 
@@ -396,14 +340,14 @@
       const hash = getCookie('hash')
       let reconnect = false
       if (hash) {
-        const resp = await fetch(url + '/games/hangman/valid/' + hash)
+        const resp = await fetch(url + '/hangman/valid/' + hash)
         const validGameID = (await resp.text()).trim()
         reconnect = validGameID === gameID
         if (!reconnect) setCookie('hash', '')
       }
       const wsURL = reconnect
-        ? 'wss://geof.geofpwhite.us/games/hangman/reconnect/' + hash + '/' + gameID
-        : 'wss://geof.geofpwhite.us/games/hangman/ws/' + gameID
+        ? wsURL('/hangman/reconnect/' + hash + '/' + gameID)
+        : wsURL('/hangman/ws/' + gameID)
       socket = new WebSocket(wsURL)
 
       socket.onmessage = (event) => {
@@ -414,9 +358,10 @@
           console.log('error parsing message', e)
           return
         }
+        if (GameChat.handle(obj)) return
         if (obj.warning === '1' || obj.warning === '2') {
           setCookie('hash', '')
-          window.location.href = url + '/games/hangman'
+          window.location.href = url + '/hangman'
           return
         }
         mergeState(obj)
@@ -429,6 +374,7 @@
     }
 
     render()
+    GameChat.init(send)
     connect()
   </script>
 	</body>

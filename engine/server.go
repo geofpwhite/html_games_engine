@@ -11,7 +11,10 @@ import (
 	"github.com/geofpwhite/html_games_engine/accounts/cache"
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
 	"github.com/geofpwhite/html_games_engine/accounts/store"
+	"github.com/geofpwhite/html_games_engine/config"
 	connectthedots "github.com/geofpwhite/html_games_engine/connectTheDots"
+	"github.com/geofpwhite/html_games_engine/conns"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/html_games_engine/metrics"
 	tictactoe "github.com/geofpwhite/html_games_engine/ticTacToe"
@@ -55,8 +58,8 @@ func mod(a, b int) int {
 
 func Serve(
 	inputChannel *pq.PriorityChannel[interfaces.Input],
-	games map[string]interfaces.Game,
-	playerHashes map[string]*websocket.Conn,
+	games *gameregistry.Registry,
+	playerHashes *conns.Registry,
 	userStore store.Store,
 	userCache cache.Cache,
 	sessions *gamesession.Tracker,
@@ -68,6 +71,9 @@ func Serve(
 	r := http.NewServeMux()
 	funcMap := template.FuncMap{
 		"mod": mod,
+		// base is the site's URL path prefix (BASE_PATH): "/games" in
+		// production, "" locally. Templates build links as {{ base }}/connect4.
+		"base": config.BasePath,
 	}
 	tmpl := template.Must(template.New("").Funcs(funcMap).ParseGlob("templates/*"))
 	r.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {

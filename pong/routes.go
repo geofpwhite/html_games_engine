@@ -41,10 +41,10 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		// The tracked session spans the websocket's lifetime: HandleWebSocketPong
 		// only returns once the connection drops, so EndTime - StartTime is how
 		// long this player was actually connected to the match.
-		sessionID, tracked := sessions.Start(req.Context(), req, "pong")
+		session, tracked := sessions.Start(req.Context(), req, "pong")
 		defer func(ctx context.Context) {
 			if tracked {
-				sessions.End(ctx, sessionID)
+				sessions.End(ctx, session.ID)
 			}
 		}(req.Context())
 

@@ -2,26 +2,27 @@
 <html lang="en">
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<title>Whiteboard</title>
+		{{ template "urls" . }}
   <script type="text/javascript" >
-  const url = "https://geof.geofpwhite.us"
+  const url = BASE_PATH
 
   async function newgame(){
     const w = document.getElementById("imgWidth").value || 1000
     const h = document.getElementById("imgHeight").value || 500
-    let x = await fetch(url+"/games/whiteboard/new_game?w="+w+"&h="+h)
+    let x = await fetch(url+"/whiteboard/new_game?w="+w+"&h="+h)
     let code = await x.text()
     code = code.substring(1,7)
-    window.location.href = url+ "/games/whiteboard/" + code
+    window.location.href = url+ "/whiteboard/" + code
 
   }
 
   function joingame(){
     const id = document.getElementById("gameID").value.trim()
-    if (id) window.location.href = url + "/games/whiteboard/" + id
+    if (id) window.location.href = url + "/whiteboard/" + id
   }
   </script>
   {{ template "styles" . }}

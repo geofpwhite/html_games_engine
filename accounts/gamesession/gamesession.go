@@ -24,23 +24,35 @@ func New(s store.Store, c cache.Cache) *Tracker {
 	return &Tracker{store: s, cache: c}
 }
 
+// Session is a started GameSessions row and the logged-in user it belongs to.
+type Session struct {
+	// ID is the GameSessions row to pass to End and RecordWin.
+	ID int32
+	// Username is the player's account name, for showing in the game.
+	Username string
+}
+
 // Start records that the player behind r's session cookie has begun playing gameType.
 // If r carries no valid session (the player isn't logged in), it does nothing and
 // reports ok=false - anonymous play is allowed but isn't tracked.
-func (t *Tracker) Start(ctx context.Context, r *http.Request, gameType string) (sessionID int32, ok bool) {
+func (t *Tracker) Start(ctx context.Context, r *http.Request, gameType string) (session Session, ok bool) {
 	c, err := r.Cookie(CookieName)
 	if err != nil {
-		return 0, false
+		return Session{}, false
 	}
 	userID, err := t.cache.GetSession(c.Value)
 	if err != nil {
-		return 0, false
+		return Session{}, false
 	}
-	sessionID, err = t.store.StartGameSession(ctx, userID, gameType)
+	user, err := t.store.GetUser(ctx, userID)
 	if err != nil {
-		return 0, false
+		return Session{}, false
 	}
-	return sessionID, true
+	sessionID, err := t.store.StartGameSession(ctx, userID, gameType)
+	if err != nil {
+		return Session{}, false
+	}
+	return Session{ID: sessionID, Username: user.Username}, true
 }
 
 // End records that sessionID has ended.

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
+	"github.com/geofpwhite/html_games_engine/chat"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 )
 
@@ -76,6 +77,7 @@ type connect4ClientState struct {
 
 // --------------------------------------------------------//
 type connect4 struct {
+	chat.Room
 	field            [][]int
 	turn             int
 	playersConnected int
@@ -98,14 +100,39 @@ func newGameConnect4() (*connect4, string) {
 }
 
 func (c4 *connect4) Players() []*interfaces.Player {
-	return c4.players
+	c4.mut.RLock()
+	defer c4.mut.RUnlock()
+	return slices.Clone(c4.players)
+}
+
+// full reports whether both player slots are taken.
+func (c4 *connect4) full() bool {
+	c4.mut.RLock()
+	defer c4.mut.RUnlock()
+	return c4.playersConnected >= 2
+}
+
+// addPlayer gives p the next free slot, reporting false if the game is full.
+func (c4 *connect4) addPlayer(p *interfaces.Player) bool {
+	c4.mut.Lock()
+	defer c4.mut.Unlock()
+	if c4.playersConnected >= 2 {
+		return false
+	}
+	p.PlayerIndex = c4.playersConnected
+	c4.players = append(c4.players, p)
+	c4.playersConnected++
+	return true
 }
 
 func (c4 *connect4) JSON() interfaces.ClientState {
 	c4.mut.RLock()
 	defer c4.mut.RUnlock()
-	cp := make([][]int, 8)
-	copy(cp, c4.field)
+	// Copy each row too: the OutputLoop encodes this after the lock is released.
+	cp := make([][]int, len(c4.field))
+	for i, row := range c4.field {
+		cp[i] = slices.Clone(row)
+	}
 	slices.Reverse(cp)
 	c4cs := connect4ClientState{Field: cp}
 	return c4cs

@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<title>User Stats</title>
+		{{ template "urls" . }}
 		{{ template "styles" . }}
 		<style>
 			.page-wrap { max-width: 560px; margin: 32px auto; padding: 0 20px; }
@@ -50,10 +51,10 @@ function formatDuration(totalSeconds) {
 }
 
 function loadStats() {
-  fetch('/games/accounts/stats')
+  fetch(BASE_PATH + '/accounts/stats')
     .then(async response => {
       if (response.status === 401) {
-        window.location.href = '/games/login';
+        window.location.href = BASE_PATH + '/login';
         return;
       }
       if (!response.ok) {

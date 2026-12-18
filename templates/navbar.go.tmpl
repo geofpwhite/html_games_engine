@@ -1,14 +1,14 @@
 {{ define "navbar" }}
 <nav class="navbar">
 	<ul>
-		<li><a href="/games/">Home</a></li>
-		<li><a href="/games/about">About</a></li>
-		<li><a href="/games/login">Login</a></li>
-		<li><a href="/games/register">Register</a></li>
-		<li><a href="/games/change-password">Change Password</a></li>
-		<li><a href="/games/challenge">Challenge</a></li>
-		<li><a href="/games/user-stats">User Stats</a></li>
-		<li><a href="/games/logout">Logout</a></li>
+		<li><a href="{{ base }}/">Home</a></li>
+		<li><a href="{{ base }}/about">About</a></li>
+		<li><a href="{{ base }}/login">Login</a></li>
+		<li><a href="{{ base }}/register">Register</a></li>
+		<li><a href="{{ base }}/change-password">Change Password</a></li>
+		<li><a href="{{ base }}/challenge">Challenge</a></li>
+		<li><a href="{{ base }}/user-stats">User Stats</a></li>
+		<li><a href="{{ base }}/logout">Logout</a></li>
 	</ul>
 </nav>
 {{ end }}
@@ -16,12 +16,12 @@
 {{ define "navbar-logged-in" }}
 <nav class="navbar">
 	<ul>
-		<li><a href="/">Home</a></li>
-		<li><a href="/games/about">About</a></li>
-		<li><a href="/games/change-password">Change Password</a></li>
-		<li><a href="/games/challenge">Challenge</a></li>
-		<li><a href="/games/user-stats">User Stats</a></li>
-		<li><a href="/games/logout">Logout</a></li>
+		<li><a href="{{ base }}/">Home</a></li>
+		<li><a href="{{ base }}/about">About</a></li>
+		<li><a href="{{ base }}/change-password">Change Password</a></li>
+		<li><a href="{{ base }}/challenge">Challenge</a></li>
+		<li><a href="{{ base }}/user-stats">User Stats</a></li>
+		<li><a href="{{ base }}/logout">Logout</a></li>
 	</ul>
 </nav>
 {{ end }}
@@ -29,10 +29,10 @@
 {{ define "navbar-not-logged-in" }}
 <nav class="navbar">
 	<ul>
-		<li><a href="/games/">Home</a></li>
-		<li><a href="/games/about">About</a></li>
-		<li><a href="/games/login">Login</a></li>
-		<li><a href="/games/register">Register</a></li>
+		<li><a href="{{ base }}/">Home</a></li>
+		<li><a href="{{ base }}/about">About</a></li>
+		<li><a href="{{ base }}/login">Login</a></li>
+		<li><a href="{{ base }}/register">Register</a></li>
 	</ul>
 </nav>
 {{ end }}

@@ -1,7 +1,10 @@
 package tictactoe
 
 import (
+	"sync"
+
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
+	"github.com/geofpwhite/html_games_engine/chat"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 )
 
@@ -11,6 +14,8 @@ const (
 )
 
 type ticTacToe struct {
+	chat.Room
+	mut            *sync.RWMutex
 	field          [3][3]int
 	turn           int
 	players        [2]*interfaces.Player
@@ -29,6 +34,7 @@ func NewGameTicTacToe() (*ticTacToe, string) {
 	gState := &ticTacToe{
 		field:  [3][3]int{},
 		turn:   1,
+		mut:    &sync.RWMutex{},
 		scores: [2]int{},
 	}
 	return gState, IDGenerator.GenerateID(6)
@@ -41,6 +47,8 @@ func (gState *ticTacToe) reset() {
 }
 
 func (gState *ticTacToe) move(x, y, team int) {
+	gState.mut.Lock()
+	defer gState.mut.Unlock()
 	if gState.turn != team || gState.field[x][y] != 0 {
 		return
 	}
@@ -59,6 +67,8 @@ func (gState *ticTacToe) move(x, y, team int) {
 // ConsumeWinners returns the players who won a round since the last call, then
 // clears the pending list. Only ever called from the GameLoop goroutine.
 func (gState *ticTacToe) ConsumeWinners() []*interfaces.Player {
+	gState.mut.Lock()
+	defer gState.mut.Unlock()
 	w := gState.pendingWinners
 	gState.pendingWinners = nil
 	return w
@@ -97,6 +107,8 @@ func (gState *ticTacToe) scan() bool {
 }
 
 func (gState *ticTacToe) JSON() interfaces.ClientState {
+	gState.mut.RLock()
+	defer gState.mut.RUnlock()
 	cState := ticTacToeClientState{
 		Field: gState.field,
 		Turn:  gState.turn,
@@ -105,6 +117,8 @@ func (gState *ticTacToe) JSON() interfaces.ClientState {
 }
 
 func (gState *ticTacToe) Players() []*interfaces.Player {
+	gState.mut.RLock()
+	defer gState.mut.RUnlock()
 	players := []*interfaces.Player{}
 	if gState.players[0] != nil {
 		players = append(players, gState.players[0])
@@ -116,6 +130,8 @@ func (gState *ticTacToe) Players() []*interfaces.Player {
 }
 
 func (gState *ticTacToe) newPlayer(p interfaces.Player) int {
+	gState.mut.Lock()
+	defer gState.mut.Unlock()
 	if gState.playersSize < 2 {
 		gState.players[gState.playersSize] = &p
 		gState.playersSize++

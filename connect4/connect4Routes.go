@@ -12,6 +12,9 @@ import (
 	"strings"
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
+	"github.com/geofpwhite/html_games_engine/chat"
+	"github.com/geofpwhite/html_games_engine/conns"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
@@ -22,7 +25,7 @@ import (
 )
 
 func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgrader,
-	games map[string]interfaces.Game, playerHashes map[string]*websocket.Conn, inputChannel *pq.PriorityChannel[interfaces.Input],
+	games *gameregistry.Registry, playerHashes *conns.Registry, inputChannel *pq.PriorityChannel[interfaces.Input],
 	sessions *gamesession.Tracker,
 ) {
 	r.HandleFunc("GET /connect4", func(w http.ResponseWriter, _ *http.Request) {
@@ -34,7 +37,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 	r.HandleFunc("GET /connect4/new_game", func(w http.ResponseWriter, _ *http.Request) {
 		c4, hash := newGameConnect4()
 		var g interfaces.Game = c4
-		games[hash] = g
+		games.Set(hash, g)
 		metrics.GamesPlayed.WithLabelValues("connect4").Inc()
 		w.Header().Set("Content-Type", "application/json")
 		err := json.NewEncoder(w).Encode(hash)
@@ -50,29 +53,38 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 			http.Error(w, "error connecting", http.StatusInternalServerError)
 			return
 		}
-		gameObj := games[gameID]
+		gameObj := games.Get(gameID)
 		game := gameObj.(*connect4)
 		playerHash := IDGenerator.GenerateID(10)
-		playerHashes[playerHash] = conn
-		if game.playersConnected >= 2 {
+		playerHashes.Set(playerHash, conn)
+		// Checked before starting a session so a rejected third player doesn't
+		// leave an empty GameSessions row; addPlayer re-checks under the lock.
+		if game.full() {
 			return
 		}
-		game.players = append(game.players, &interfaces.Player{PlayerID: playerHash, GameID: gameID, PlayerIndex: game.playersConnected})
-		game.playersConnected++
-
-		sessionID, tracked := sessions.Start(req.Context(), req, "connect4")
-		if tracked {
-			game.players[len(game.players)-1].GameSessionID = sessionID
-		}
+		session, tracked := sessions.Start(req.Context(), req, "connect4")
 		defer func(ctx context.Context) {
 			conn.Close()
 			if tracked {
-				sessions.End(ctx, sessionID)
+				sessions.End(ctx, session.ID)
 			}
 		}(req.Context())
+		if !game.addPlayer(&interfaces.Player{
+			PlayerID:      playerHash,
+			GameID:        gameID,
+			GameSessionID: session.ID,
+			Username:      session.Username,
+		}) {
+			return
+		}
+
+		if err := inputChannel.Push(chat.NewSyncInput(gameID), interfaces.PriorityNormal); err != nil {
+			slog.Error("connect4: input channel push failed", "error", err)
+			return
+		}
 
 		for {
-			x, msg, err := conn.ReadMessage()
+			x, msg, err := chat.ReadMessage(conn, inputChannel, gameID, playerHash)
 			if err != nil {
 				return
 			}
@@ -113,7 +125,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if gameID == "" {
 			return
 		}
-		game := games[gameID].(*connect4)
+		game := games.Get(gameID).(*connect4)
 		slog.Log(req.Context(), slog.LevelInfo, "gameid: "+gameID, "value", fmt.Sprintf("%v", game))
 		rows := make([][]string, 8)
 		for i := range rows {

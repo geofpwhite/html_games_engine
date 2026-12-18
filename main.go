@@ -8,10 +8,11 @@ import (
 	"github.com/geofpwhite/html_games_engine/accounts/cache/rediscache"
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
 	"github.com/geofpwhite/html_games_engine/accounts/store/pgstore"
+	"github.com/geofpwhite/html_games_engine/conns"
 	engine "github.com/geofpwhite/html_games_engine/engine"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/pq"
-	"github.com/gorilla/websocket"
 )
 
 func main() {
@@ -19,10 +20,10 @@ func main() {
 	slog.SetDefault(logger)
 
 	ctx := context.Background()
-	games := make(map[string]interfaces.Game)
-	playerHashes := make(map[string]*websocket.Conn)
+	games := gameregistry.New()
+	playerHashes := conns.New()
 	inputChannel := pq.NewPriorityChannel[interfaces.Input]()
-	outputChannel := pq.NewPriorityChannel[string]()
+	outputChannel := pq.NewPriorityChannel[interfaces.Output]()
 
 	userStore := pgstore.NewStore()
 	userCache := rediscache.NewCache()

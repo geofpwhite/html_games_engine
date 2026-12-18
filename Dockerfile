@@ -35,6 +35,8 @@ COPY --from=builder /app/pong/web/src ./pong/web/src
 
 ENV DATABASE_URL=postgresql://app:app@db:5432/accounts?sslmode=disable
 ENV REDIS_ADDR=redis:6379
+# URL prefix the reverse proxy serves the app under; unset/empty serves from /.
+ENV BASE_PATH=/games
 
 EXPOSE 8080
 

@@ -2,25 +2,26 @@
 <html lang="en">
 
 	<head>
-		<link rel="icon" type="image/png" href="/games/favicon.png">
+		<link rel="icon" type="image/png" href="{{ base }}/favicon.png">
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<title>Tic Tac Toe</title>
+		{{ template "urls" . }}
   <script type="text/javascript" >
-  const url = "https://geof.geofpwhite.us"
+  const url = BASE_PATH
 
   async function newgame(){
-    let x = await fetch(url+"/games/tictactoe/new_game")
+    let x = await fetch(url+"/tictactoe/new_game")
     let code = await x.json()
     console.log(code)
 
-    window.location.href = url+ "/games/tictactoe/" + code.gameID
+    window.location.href = url+ "/tictactoe/" + code.gameID
 
   }
 
   function joingame(){
     const id = document.getElementById("gameID").value.trim()
-    if (id) window.location.href = url + "/games/tictactoe/" + id
+    if (id) window.location.href = url + "/tictactoe/" + id
   }
   </script>
   {{ template "styles" . }}

@@ -9,6 +9,9 @@ import (
 
 	IDGenerator "github.com/geofpwhite/html_games_engine/IDGenerator"
 	"github.com/geofpwhite/html_games_engine/accounts/gamesession"
+	"github.com/geofpwhite/html_games_engine/chat"
+	"github.com/geofpwhite/html_games_engine/conns"
+	"github.com/geofpwhite/html_games_engine/gameregistry"
 	interfaces "github.com/geofpwhite/html_games_engine/interfaces"
 	"github.com/geofpwhite/html_games_engine/metrics"
 
@@ -17,7 +20,7 @@ import (
 )
 
 func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgrader,
-	games map[string]interfaces.Game, playerHashes map[string]*websocket.Conn, inputChannel *pq.PriorityChannel[interfaces.Input],
+	games *gameregistry.Registry, playerHashes *conns.Registry, inputChannel *pq.PriorityChannel[interfaces.Input],
 	sessions *gamesession.Tracker,
 ) {
 	r.HandleFunc("GET /tictactoe", func(w http.ResponseWriter, _ *http.Request) {
@@ -28,7 +31,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 	r.HandleFunc("GET /tictactoe/new_game", func(w http.ResponseWriter, _ *http.Request) {
 		gState, hash := NewGameTicTacToe()
 		var game interfaces.Game = gState
-		games[hash] = game
+		games.Set(hash, game)
 		metrics.GamesPlayed.WithLabelValues("tictactoe").Inc()
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(struct {
@@ -44,10 +47,10 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if err != nil || gameID == "" {
 			return
 		}
-		sessionID, tracked := sessions.Start(req.Context(), req, "tictactoe")
-		handleWebSocketTicTacToe(conn, inputChannel, games[gameID], false, playerHashes, gameID, sessionID)
+		session, tracked := sessions.Start(req.Context(), req, "tictactoe")
+		handleWebSocketTicTacToe(conn, inputChannel, games.Get(gameID), false, playerHashes, gameID, session)
 		if tracked {
-			sessions.End(req.Context(), sessionID)
+			sessions.End(req.Context(), session.ID)
 		}
 	})
 	r.HandleFunc("GET /tictactoe/reconnect/{playerHash}/{gameID}", func(_ http.ResponseWriter, _ *http.Request) {})
@@ -56,7 +59,7 @@ func Routes(r *http.ServeMux, tmpl *template.Template, upgrader *websocket.Upgra
 		if gameID == "" {
 			return
 		}
-		if err := tmpl.ExecuteTemplate(w, "tictactoe.go.tmpl", map[string]any{"Rows": games[gameID].(*ticTacToe).field}); err != nil {
+		if err := tmpl.ExecuteTemplate(w, "tictactoe.go.tmpl", map[string]any{"Rows": games.Get(gameID).(*ticTacToe).field}); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	})
@@ -66,9 +69,9 @@ func handleWebSocketTicTacToe(conn *websocket.Conn,
 	inputChannel *pq.PriorityChannel[interfaces.Input],
 	gameObj interfaces.Game,
 	reconnect bool,
-	playerHashes map[string]*websocket.Conn,
+	playerHashes *conns.Registry,
 	gameID string,
-	sessionID int32,
+	session gamesession.Session,
 ) {
 	var hash string
 	gState, ok := gameObj.(*ticTacToe)
@@ -84,20 +87,34 @@ func handleWebSocketTicTacToe(conn *websocket.Conn,
 		playerIndex = gState.playersSize
 		hash = IDGenerator.GenerateID(10)
 		newPlayer := interfaces.Player{
-			Username:      "Player " + strconv.Itoa(playerIndex),
+			Username:      "Player " + strconv.Itoa(playerIndex+1),
 			PlayerID:      hash,
-			GameSessionID: sessionID,
+			GameSessionID: session.ID,
+		}
+		if session.Username != "" {
+			newPlayer.Username = session.Username
 		}
 		playerIndex = gState.newPlayer(newPlayer)
-		playerHashes[hash] = conn
+		playerHashes.Set(hash, conn)
 	}
 	defer conn.Close()
 
-	ui := &moveInput{gameID: gameID, playerIndex: playerIndex, team: playerIndex + 1}
+	if err := inputChannel.Push(chat.NewSyncInput(gameID), interfaces.PriorityNormal); err != nil {
+		slog.Error("Error pushing to inputChannel:", "error", err)
+		return
+	}
+
 	for {
-		err := conn.ReadJSON(ui)
+		_, msg, err := chat.ReadMessage(conn, inputChannel, gameID, hash)
 		if err != nil {
-			slog.Error("Error reading JSON from WebSocket connection:", "error", err)
+			slog.Error("Error reading from WebSocket connection:", "error", err)
+			return
+		}
+		// A fresh moveInput per message: the GameLoop reads it later on
+		// another goroutine, so reusing one would race with the next decode.
+		ui := &moveInput{gameID: gameID, playerIndex: playerIndex, team: playerIndex + 1}
+		if err := json.Unmarshal(msg, ui); err != nil {
+			slog.Error("Error decoding JSON from WebSocket connection:", "error", err)
 			return
 		}
 		if err := inputChannel.Push(ui, ui.Priority()); err != nil {
